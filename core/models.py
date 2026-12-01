@@ -128,6 +128,10 @@ class Organization(NameDescriptionBaseModel):
     due_day = models.PositiveSmallIntegerField(
         default=10, help_text="Day of month after which unpaid customers are suspended."
     )
+    auto_suspend_enabled = models.BooleanField(
+        default=True,
+        help_text="Disconnect customers with unpaid or expired service in the daily job.",
+    )
 
     # SMS parts sent in ``sms_sent_month`` (first day of that month). This counter, not a log table, is what the
     # monthly limit is checked against; it starts again from 0 when the month changes.

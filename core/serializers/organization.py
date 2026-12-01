@@ -1,6 +1,7 @@
 from rest_framework import serializers
 
 from core.models import Organization
+from core.permissions import ADMIN_KINDS
 
 
 class OrganizationBase(serializers.ModelSerializer):
@@ -26,6 +27,7 @@ class OrganizationBase(serializers.ModelSerializer):
             "nagad_number",
             "rocket_number",
             "due_day",
+            "auto_suspend_enabled",
             "portal_otp_required",
             "sms_feature",
             "bill_sms_template",
@@ -73,6 +75,10 @@ class OrganizationBase(serializers.ModelSerializer):
             for name in PLATFORM_ONLY_FIELDS + ("sms_feature",):
                 if name in fields:
                     fields[name].read_only = True
+        # cutting customers off (or not) is the owner's decision, not a manager's
+        if request and request.user.is_authenticated and request.user.kind not in ADMIN_KINDS:
+            if "auto_suspend_enabled" in fields:
+                fields["auto_suspend_enabled"].read_only = True
         return fields
 
 

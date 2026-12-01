@@ -137,6 +137,39 @@ class CustomerPresence(APIView):
         )
 
 
+class CustomerLastSeen(APIView):
+    """When each PPPoE user last dropped off, read from the router's secrets in one call.
+
+    Cached for ``FRESH_SECONDS`` per ISP; if the router cannot be reached the last good answer is returned
+    flagged ``stale``, and ``users`` is null when nothing is known yet.
+    """
+
+    permission_classes = [IsAdminUser | IsManager | IsStaff]
+    FRESH_SECONDS = 60
+    STALE_SECONDS = 60 * 60
+
+    def get(self, request):
+        org = request.user.organization
+        if not org or not org.router_configured:
+            return Response({"configured": False, "users": None, "stale": False})
+
+        from django.core.cache import cache
+
+        fresh_key, last_key = f"last-seen:{org.pk}", f"last-seen-last:{org.pk}"
+        data = cache.get(fresh_key)
+        if data is None:
+            ok, result = Mikrotik.get_last_logouts(org)
+            if ok:
+                data = {"users": result, "stale": False}
+                cache.set(fresh_key, data, self.FRESH_SECONDS)
+                cache.set(last_key, data, self.STALE_SECONDS)
+            else:
+                last = cache.get(last_key)
+                data = {**last, "stale": True} if last else {"users": None, "stale": True}
+                cache.set(fresh_key, data, 20)  # do not hammer (or keep waiting on) an unreachable router
+        return Response({"configured": True, **data})
+
+
 class MyOrganization(APIView):
     """Convenience endpoint: read/update the caller's own organization."""
 
@@ -163,9 +196,13 @@ class MyOrganization(APIView):
             org, data=request.data, partial=True, context={"request": request}
         )
         serializer.is_valid(raise_exception=True)
+        was_auto = org.auto_suspend_enabled
         serializer.save()
         # field names only — never values (they may be credentials)
         audit(request, "settings.update", f"org:{org.pk}", ", ".join(sorted(request.data.keys())))
+        if org.auto_suspend_enabled != was_auto:
+            state = "on" if org.auto_suspend_enabled else "off"
+            audit(request, "settings.auto_suspend", f"org:{org.pk}", f"auto disconnect turned {state}")
         return Response(serializer.data)
 
 

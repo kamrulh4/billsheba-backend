@@ -2,6 +2,7 @@ from django.urls import path
 
 from core.views.organization import (
     AuditLogList,
+    CustomerLastSeen,
     CustomerPresence,
     CustomerSessionList,
     MyOrganization,
@@ -21,6 +22,7 @@ urlpatterns = [
     path("/me/router-profiles", RouterProfiles.as_view(), name="organization-router-profiles"),
     path("/me/router-import", RouterImport.as_view(), name="organization-router-import"),
     path("/me/presence", CustomerPresence.as_view(), name="organization-presence"),
+    path("/me/last-seen", CustomerLastSeen.as_view(), name="organization-last-seen"),
     path("/me/test-router", TestRouterConnection.as_view(), name="organization-test-router"),
     path(
         "/<str:uid>",

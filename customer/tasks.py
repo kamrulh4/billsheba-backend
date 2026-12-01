@@ -53,7 +53,7 @@ def generate_organizations_bills():
 
 @shared_task
 def deactivate_organizations_due_payment_customers():
-    for org in _active_orgs():
+    for org in _active_orgs().filter(auto_suspend_enabled=True):
         deactivate_due_payment_customers(org.id)
 
 
@@ -66,7 +66,7 @@ def deactivate_expired_subscription_customers(org_id: int):
 
 @shared_task
 def deactivate_all_organizations_expired_subscription_customers():
-    for org in _active_orgs().exclude(billing_cycle=BillingCycle.MONTHLY):
+    for org in _active_orgs().filter(auto_suspend_enabled=True).exclude(billing_cycle=BillingCycle.MONTHLY):
         deactivate_expired_subscription_customers(org.id)
 
 
@@ -100,9 +100,9 @@ def daily_billing_cycle():
             # Due-bill reminder SMS is switched off for now (SMS costs). Uncomment to re-enable;
             # REMINDER_DAYS_BEFORE_DUE in settings controls whether an earlier one is sent too.
             # billing.send_due_reminders(org)
-            if today.day > org.due_day:
+            if org.auto_suspend_enabled and today.day > org.due_day:
                 billing.suspend_overdue(org)
-        else:
+        elif org.auto_suspend_enabled:
             billing.suspend_expired_subscriptions(org)
         billing.retry_router_sync(org)
 

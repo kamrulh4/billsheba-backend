@@ -1,5 +1,7 @@
 """Helper class to communicate with Mikrotik Router."""
 
+from datetime import datetime
+
 import requests
 from django.conf import settings
 
@@ -12,6 +14,19 @@ MIKROTIK_PASS = settings.MIKROTIK_PASS
 MIKROTIK_VERIFY_SSL = getattr(settings, "MIKROTIK_VERIFY_SSL", False)
 REQUEST_TIMEOUT = getattr(settings, "MIKROTIK_REQUEST_TIMEOUT", 15)  # seconds
 USER_NOT_FOUND = "User not found in PPP secrets"
+
+
+def router_time(value) -> str | None:
+    """A RouterOS date as ``2026-12-01T14:22:10`` (router's own clock), or None for "never"."""
+    # 7.10+ writes 2026-12-01 14:22:10, older versions dec/01/2026 14:22:10
+    for pattern in ("%Y-%m-%d %H:%M:%S", "%b/%d/%Y %H:%M:%S"):
+        try:
+            parsed = datetime.strptime(str(value or ""), pattern)
+        except ValueError:
+            continue
+        # a user who never connected reads as 1970
+        return parsed.isoformat() if parsed.year > 1970 else None
+    return None
 
 
 class Mikrotik:
@@ -167,6 +182,45 @@ class Mikrotik:
                 return False, f"HTTP {response.status_code}"
             return True, {
                 row["name"]: {"address": row.get("address", ""), "uptime": row.get("uptime", "")}
+                for row in response.json()
+                if row.get("name")
+            }
+        except requests.exceptions.Timeout:
+            return False, "Request timed out"
+        except requests.exceptions.RequestException as e:
+            return False, f"Network error: {str(e)}"
+        except Exception as e:
+            return False, f"Unexpected error: {str(e)}"
+
+    @staticmethod
+    def get_last_logouts(organization, timeout=5):
+        """
+        When every PPP user last disconnected, in one call (never asks for passwords).
+        :return: tuple(success: bool, {username: {"at", "reason"}} or error str)
+        """
+        if (
+            not organization
+            or not organization.router_ip
+            or not organization.router_username
+            or not organization.router_password
+        ):
+            return False, "Router configuration is not added yet"
+        try:
+            response = requests.get(
+                f"{organization.get_router_ip()}/rest/ppp/secret",
+                # older RouterOS has no disconnect reason and simply leaves it out
+                params={".proplist": "name,last-logged-out,last-disconnect-reason"},
+                auth=(organization.get_router_username(), organization.get_router_password()),
+                verify=MIKROTIK_VERIFY_SSL,
+                timeout=timeout,
+            )
+            if response.status_code != 200:
+                return False, f"HTTP {response.status_code}"
+            return True, {
+                row["name"]: {
+                    "at": router_time(row.get("last-logged-out")),
+                    "reason": row.get("last-disconnect-reason", ""),
+                }
                 for row in response.json()
                 if row.get("name")
             }
