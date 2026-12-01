@@ -4,6 +4,7 @@ from datetime import date, datetime, time, timedelta
 from django.db.models import Q
 from django.utils import timezone
 from rest_framework import status
+from rest_framework.exceptions import ValidationError
 from rest_framework.generics import ListCreateAPIView, RetrieveUpdateDestroyAPIView
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -16,6 +17,7 @@ from core.permissions import (
     IsManager,
     IsStaff,
 )
+from customer.choices import Months
 from customer.models import Payment
 from customer.serializers.payment import (
     PaymentDetailSerializer,
@@ -45,55 +47,50 @@ class PaymentsList(ListCreateAPIView):
     #         (IsAdminUser | IsManager)()
     # ]  # Only Admin and Manager can create payments
 
+    @staticmethod
+    def _paid_between(params) -> Q:
+        """Money taken between ``start_date`` and ``end_date`` (default: this month so far), plus undated bills."""
+
+        def day(name, fallback):
+            value = params.get(name)
+            if not value:
+                return fallback
+            try:
+                if len(value) > 10:
+                    return timezone.datetime.fromisoformat(value).date()
+                return timezone.datetime.strptime(value, "%Y-%m-%d").date()
+            except (ValueError, TypeError):
+                return fallback
+
+        today = timezone.localdate()
+        start, end = day("start_date", today.replace(day=1)), day("end_date", today)
+        # a plain datetime range (not __date, which wraps the column in a function)
+        # lets the database use the payment_date index
+        return Q(
+            payment_date__gte=day_start(start),
+            payment_date__lt=day_start(end + timedelta(days=1)),
+        ) | Q(payment_date__isnull=True)
+
     def get_queryset(self):
         if not self.request.user.organization_id:
             return Payment.objects.none()
 
-        start_date = self.request.query_params.get("start_date", None)
-        end_date = self.request.query_params.get("end_date", None)
-        if not start_date:
-            start_date = timezone.localdate().replace(day=1)
-        else:
-            try:
-                if len(start_date) > 10:
-                    start_date = timezone.datetime.fromisoformat(start_date).date()
-                else:
-                    start_date = timezone.datetime.strptime(
-                        start_date, "%Y-%m-%d"
-                    ).date()
-            except (ValueError, TypeError):
-                start_date = timezone.localdate().replace(day=1)
-        if not end_date:
-            end_date = timezone.localdate()
-        else:
-            try:
-                if len(end_date) > 10:
-                    end_date = timezone.datetime.fromisoformat(end_date).date()
-                else:
-                    end_date = timezone.datetime.strptime(end_date, "%Y-%m-%d").date()
-            except (ValueError, TypeError):
-                end_date = timezone.localdate()
+        params = self.request.query_params
         queryset = (
             Payment()
             .get_all_actives()
-            .filter(
-                organization_id=self.request.user.organization_id,
-            )
-            .filter(
-                # a plain datetime range (not __date, which wraps the column in a function)
-                # lets the database use the payment_date index
-                Q(
-                    payment_date__gte=day_start(start_date),
-                    payment_date__lt=day_start(end_date + timedelta(days=1)),
-                )
-                | Q(
-                    payment_date__isnull=True,
-                )
-            )
-            .order_by("-payment_date")
-            .select_related("customer", "entry_by")
+            .filter(organization_id=self.request.user.organization_id)
         )
-        params = self.request.query_params
+        if params.get("month"):
+            # the bills of these months (``NOVEMBER,DECEMBER``), whenever the money for them was taken
+            months = params["month"].upper().split(",")
+            year = str(params.get("year") or timezone.localdate().year)
+            if not set(months) <= set(Months.values) or not (year.isdigit() and len(year) == 4):
+                raise ValidationError({"message": "month and year must look like DECEMBER and 2026."})
+            queryset = queryset.filter(billing_month__in=months, billing_year=int(year))
+        else:
+            queryset = queryset.filter(self._paid_between(params))
+        queryset = queryset.order_by("-payment_date", "-id").select_related("customer", "entry_by")
         if params.get("paid") is not None:
             queryset = queryset.filter(paid=params["paid"].lower() == "true")
         if params.get("search"):
