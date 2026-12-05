@@ -39,6 +39,18 @@ class PaymentListFilterTests(Base):
         other = "JANUARY" if self.bill.billing_month != "JANUARY" else "FEBRUARY"
         self.assertEqual(self.ids(self.month_query(month=f"{other},{self.bill.billing_month}")), [self.bill.id])
 
+    def test_due_lists_every_unpaid_bill_of_any_year(self):
+        Payment.objects.update(billing_year=self.year - 2, payment_date=None)
+        self.assertEqual(self.ids("due=true"), [self.bill.id])
+        Payment.objects.update(paid=True, amount=self.bill.bill_amount)
+        self.assertEqual(self.ids("due=true"), [])
+
+    def test_paid_in_a_date_range(self):
+        Payment.objects.update(paid=True, amount=self.bill.bill_amount, payment_date=self.long_ago)
+        day = timezone.localdate(self.long_ago)
+        self.assertEqual(self.ids(f"paid=true&start_date={day}&end_date={day}"), [self.bill.id])
+        self.assertEqual(self.ids("paid=true"), [])  # default: this month
+
     def test_bad_month_or_year_is_rejected(self):
         for query in ("month=SMARCH&year=2026", "month=MAY,&year=2026", "month=MAY&year=abc"):
             self.assertEqual(self.client.get(f"{API}/payments?{query}").status_code, 400, query)

@@ -17,6 +17,7 @@ from core.permissions import (
     IsManager,
     IsStaff,
 )
+from common.choices import Status
 from customer.choices import Months
 from customer.models import Payment
 from customer.serializers.payment import (
@@ -81,6 +82,12 @@ class PaymentsList(ListCreateAPIView):
             .get_all_actives()
             .filter(organization_id=self.request.user.organization_id)
         )
+        if str(params.get("due", "")).lower() == "true":
+            # everything still owed, whichever month or year the bill is for
+            queryset = queryset.filter(paid=False, customer__status=Status.ACTIVE).order_by(
+                "billing_year", "id"
+            )
+            return queryset.select_related("customer", "entry_by")
         if params.get("month"):
             # the bills of these months (``NOVEMBER,DECEMBER``), whenever the money for them was taken
             months = params["month"].upper().split(",")
