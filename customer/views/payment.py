@@ -357,3 +357,53 @@ class PaymentsExport(APIView):
         response = StreamingHttpResponse(lines(), content_type="text/csv; charset=utf-8")
         response["Content-Disposition"] = f'attachment; filename="payments_{start}_{end}.csv"'
         return response
+
+
+class RenewalList(APIView):
+    """Day-based cycles (30 days...): who has to pay next.
+
+    There are no monthly bills here; a customer is "due" when the period they paid for has run out, or runs out
+    within ``soon`` days (default 3), or was never paid. A monthly organization gets an empty list.
+    """
+
+    permission_classes = [IsAdminUser | IsManager | IsStaff]
+
+    def get(self, request):
+        from core.choices import BillingCycle
+        from customer.models import Customer
+
+        org = request.user.organization
+        if not org or org.billing_cycle == BillingCycle.MONTHLY:
+            return Response({"cycle": org.billing_cycle if org else "", "results": [], "count": 0})
+        try:
+            soon = min(max(int(request.query_params.get("soon", 3)), 0), 60)
+        except ValueError:
+            soon = 3
+        today = timezone.localdate()
+        rows = (
+            Customer.objects.filter(organization=org, status=Status.ACTIVE, is_free=False)
+            .filter(Q(subscription_end_date__isnull=True) | Q(subscription_end_date__lte=today + timedelta(days=soon)))
+            .select_related("package")
+            .order_by("name")
+        )
+        # most overdue first, then the ones ending soon, and customers who never paid last
+        rows = sorted(rows, key=lambda c: (c.subscription_end_date is None, c.subscription_end_date or today))
+        results = []
+        for c in rows:
+            end = c.subscription_end_date
+            results.append(
+                {
+                    "id": c.id,
+                    "uid": str(c.uid),
+                    "name": c.name,
+                    "username": c.username,
+                    "phone": c.phone,
+                    "area": c.area,
+                    "is_active": c.is_active,
+                    "package": {"name": c.package.name, "price": str(c.package.price)} if c.package else None,
+                    "subscription_end_date": end.isoformat() if end else None,
+                    # negative = days since it ran out; None = never paid
+                    "days_left": (end - today).days if end else None,
+                }
+            )
+        return Response({"cycle": org.billing_cycle, "today": today.isoformat(), "results": results, "count": len(results)})

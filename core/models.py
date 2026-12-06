@@ -218,9 +218,13 @@ class Organization(NameDescriptionBaseModel):
         from django.conf import settings
 
         secret_key = getattr(settings, "FIELD_ENCRYPTION_KEY", None) or settings.SECRET_KEY
+        return Organization.cipher_for(secret_key)
+
+    @staticmethod
+    def cipher_for(secret_key: str):
+        """The cipher a given key stands for (also used to move data from an old key to a new one)."""
         derived_key = hashlib.sha256(secret_key.encode()).digest()
-        encoded_key = base64.urlsafe_b64encode(derived_key)
-        return Fernet(encoded_key)
+        return Fernet(base64.urlsafe_b64encode(derived_key))
     
     def _encrypt_value(self, value):
         """Encrypt a string value."""

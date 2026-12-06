@@ -6,6 +6,7 @@ from rest_framework import serializers
 
 from common.choices import Status
 from core.serializers.user import UserLiteSerializer
+from core.choices import BillingCycle
 from core.permissions import may_give_discount
 from customer.models import Customer, Payment
 from customer.serializers.customer import CustomerBase
@@ -36,11 +37,12 @@ class PaymentBase(serializers.ModelSerializer):
             "paid",
             "transaction_id",
             "payment_date",
+            "valid_until",
             "note",
             "created_at",
             "updated_at",
         )
-        read_only_fields = ("id", "created_at", "updated_at")
+        read_only_fields = ("id", "valid_until", "created_at", "updated_at")
 
     def validate_discount(self, value):
         if value < 0:
@@ -56,6 +58,19 @@ class PaymentBase(serializers.ModelSerializer):
             raise serializers.ValidationError({"message": "You are not allowed to give a discount."})
         if not (note or "").strip():
             raise serializers.ValidationError({"message": "Please write a note explaining the discount."})
+
+    @staticmethod
+    def _check_whole_periods(organization, customer, amount, discount):
+        """30-day billing sells whole periods at the package price: what is paid plus what is waived must be
+        the price or a multiple of it (no part payments, no change left over)."""
+        if organization.billing_cycle == BillingCycle.MONTHLY:
+            return
+        price = customer.package.price if customer.package else Decimal("0.00")
+        total = amount + discount
+        if price > 0 and (total < price or total % price != 0):
+            raise serializers.ValidationError(
+                {"message": f"Amount must be the package price ({price:.0f}) or a multiple of it (2x, 3x ...)."}
+            )
 
     def get_due(self, obj) -> str:
         # string like the other money fields ("350.00"), not a float
@@ -109,6 +124,9 @@ class PaymentListSerializer(PaymentBase):
 
         discount = validated_data.get("discount", Decimal("0.00"))
         self._check_discount_allowed(request, discount, validated_data.get("note"))
+        self._check_whole_periods(
+            organization, customer, validated_data.get("amount", Decimal("0.00")), discount
+        )
         try:
             return record_payment(
                 organization,

@@ -78,8 +78,6 @@ def record_payment(
     discount = Decimal(discount or 0)
     if discount < 0:
         raise PaymentError("Discount cannot be negative.")
-    if discount and org.billing_cycle != BillingCycle.MONTHLY:
-        raise PaymentError("Discount is only available with monthly billing.")
 
     cur_month, cur_year = current_period()
     payment_date = payment_date or timezone.now()
@@ -128,7 +126,11 @@ def record_payment(
     if org.billing_cycle == BillingCycle.DAYS30:
         if price <= 0:
             raise PaymentError("Customer has no priced package.")
-        extend_days = max(int(amount // price), 1) * 30
+        # the money and the waived part together buy whole periods
+        periods = max(int((amount + discount) // price), 1)
+        if discount >= price * periods:
+            raise PaymentError("Discount is more than the bill.")
+        extend_days = periods * 30
         today = timezone.localdate()
         base = customer.subscription_end_date
         base = base if base and base > today else today
@@ -136,9 +138,9 @@ def record_payment(
         customer.subscription_end_date = new_end
         customer.save(update_fields=["subscription_end_date"])
         payment = Payment.objects.create(
-            organization=org, customer=customer, bill_amount=price, amount=amount, paid=True,
-            billing_month=month or cur_month, billing_year=cur_year, payment_method=method,
-            payment_date=payment_date, transaction_id=transaction_id,
+            organization=org, customer=customer, bill_amount=price * periods, amount=amount, discount=discount,
+            paid=True, billing_month=month or cur_month, billing_year=cur_year, payment_method=method,
+            payment_date=payment_date, transaction_id=transaction_id, valid_until=new_end,
             note=note or f"Subscription extended by {extend_days} days (until {new_end})", **who,
         )
         _finish(org, customer, payment, True, "")

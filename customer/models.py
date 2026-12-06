@@ -205,6 +205,10 @@ class Payment(NameDescriptionBaseModel):
     )
     transaction_id = models.CharField(max_length=100, blank=True)
     payment_date = models.DateTimeField(blank=True, null=True)
+    valid_until = models.DateField(
+        blank=True, null=True,
+        help_text="Day-based cycles: the day the customer's connection is paid up to by this payment.",
+    )
 
     @property
     def due_amount(self):

@@ -6,10 +6,12 @@ from customer.views.payment import (
     PaymentReceipt,
     PaymentsExport,
     PaymentsList,
+    RenewalList,
 )
 
 urlpatterns = [
     path("", PaymentsList.as_view(), name="payment-list"),
+    path("/renewals", RenewalList.as_view(), name="payment-renewals"),
     path("/export", PaymentsExport.as_view(), name="payments-export"),
     path("/<str:uid>/receipt", PaymentReceipt.as_view(), name="payment-receipt"),
     path("/<str:uid>", PaymentDetail.as_view(), name="payment-detail"),
