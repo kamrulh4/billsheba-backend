@@ -44,6 +44,15 @@ def has_accounts_access(user) -> bool:
     return bool(user and user.is_authenticated and (user.kind in ADMIN_KINDS or user.can_view_accounts))
 
 
+def may_give_discount(user) -> bool:
+    """Waiving money: admins, owners and managers always; anyone else only when the owner allowed it."""
+    return bool(
+        user
+        and user.is_authenticated
+        and (user.kind in (*ADMIN_KINDS, UserKind.MANAGER) or user.can_give_discount)
+    )
+
+
 def has_audit_access(user) -> bool:
     """The activity log (it carries amounts, so it follows the same rule as the accounts)."""
     return bool(user and user.is_authenticated and (user.kind in ADMIN_KINDS or user.can_view_audit))

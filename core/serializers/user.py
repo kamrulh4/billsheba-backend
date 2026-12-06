@@ -4,7 +4,7 @@ from django.contrib.auth import get_user_model
 from rest_framework import serializers
 
 from core.choices import SubscriptionStatus, UserKind
-from core.permissions import ADMIN_KINDS, has_accounts_access, has_audit_access
+from core.permissions import ADMIN_KINDS, has_accounts_access, has_audit_access, may_give_discount
 from core.serializers.organization import OrganizationLiteSerializer
 
 User = get_user_model()
@@ -62,7 +62,7 @@ class UserListSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError("You cannot change your own role.")
         return value
 
-    PERMISSION_FIELDS = ("can_view_accounts", "can_view_audit")
+    PERMISSION_FIELDS = ("can_view_accounts", "can_view_audit", "can_give_discount")
 
     def validate(self, attrs):
         request = self.context.get("request")
@@ -106,6 +106,7 @@ class UserListSerializer(serializers.ModelSerializer):
             "image",
             "can_view_accounts",
             "can_view_audit",
+            "can_give_discount",
             "password",
             "confirm_password",
         )
@@ -273,6 +274,10 @@ class MeSerializer(serializers.ModelSerializer):
     # what this person may actually see (admins and owners always can)
     can_view_accounts = serializers.SerializerMethodField()
     can_view_audit = serializers.SerializerMethodField()
+    can_give_discount = serializers.SerializerMethodField()
+
+    def get_can_give_discount(self, user) -> bool:
+        return may_give_discount(user)
 
     def get_can_view_accounts(self, user) -> bool:
         return has_accounts_access(user)
@@ -294,6 +299,7 @@ class MeSerializer(serializers.ModelSerializer):
             "kind",
             "can_view_accounts",
             "can_view_audit",
+            "can_give_discount",
             "created_at",
             "updated_at",
             "organization",

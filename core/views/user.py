@@ -91,7 +91,7 @@ class UserDetail(RetrieveUpdateDestroyAPIView):
 
     def perform_update(self, serializer):
         before = serializer.instance
-        was = (before.kind, before.can_view_accounts, before.can_view_audit)
+        was = (before.kind, before.can_view_accounts, before.can_view_audit, before.can_give_discount)
         user = serializer.save()
         notes = []
         if was[0] != user.kind:
@@ -100,6 +100,8 @@ class UserDetail(RetrieveUpdateDestroyAPIView):
             notes.append(f"accounts access {'on' if user.can_view_accounts else 'off'}")
         if was[2] != user.can_view_audit:
             notes.append(f"activity log access {'on' if user.can_view_audit else 'off'}")
+        if was[3] != user.can_give_discount:
+            notes.append(f"discount permission {'on' if user.can_give_discount else 'off'}")
         audit(self.request, "user.update", f"user:{user.pk}", ", ".join(notes) or "profile")
 
     serializer_class = UserDetailSerializer

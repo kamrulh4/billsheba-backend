@@ -106,7 +106,10 @@ class CustomerDetail(RetrieveUpdateDestroyAPIView):
     def get_permissions(self):
         if self.request.method in SAFE_METHODS:
             return [STAFF_PLUS()]
-        return [(ADMIN_MANAGER & HasActiveSubscription)()]
+        if self.request.method == "DELETE":
+            return [(ADMIN_MANAGER & HasActiveSubscription)()]
+        # staff may correct a customer's details too; removing one stays with admins and managers
+        return [(STAFF_PLUS & HasActiveSubscription)()]
 
     def get_queryset(self):
         return org_customers(self.request.user).select_related("package", "organization")

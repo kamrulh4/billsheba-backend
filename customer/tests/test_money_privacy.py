@@ -118,3 +118,15 @@ class MoneyPrivacyTests(Base):
         self.assertEqual(data["my_today_collection"], "600.00")
         self.assertEqual(data["my_cash_with_me"], "600.00")
         self.assertEqual(data["due_customers"], 0)
+
+
+class StaffAndCustomersTests(Base):
+    def test_staff_edit_a_customer_but_only_managers_delete(self):
+        self.new_user("STAFF", STAFF)
+        self.new_user("MANAGER", MANAGER)
+        url = f"{API}/customers/{self.customer.uid}"
+        self.login(STAFF)
+        self.assertEqual(self.client.patch(url, {"address": "New road 5"}, format="json").status_code, 200)
+        self.assertEqual(self.client.delete(url).status_code, 403)
+        self.login(MANAGER)
+        self.assertEqual(self.client.delete(url).status_code, 204)

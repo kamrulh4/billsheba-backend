@@ -6,7 +6,7 @@ from rest_framework import serializers
 
 from common.choices import Status
 from core.serializers.user import UserLiteSerializer
-from core.choices import UserKind
+from core.permissions import may_give_discount
 from customer.models import Customer, Payment
 from customer.serializers.customer import CustomerBase
 from customer.services.payments import PaymentError, record_payment
@@ -14,7 +14,6 @@ from customer.services.sms import send_org_sms
 
 logger = logging.getLogger(__name__)
 
-DISCOUNT_KINDS = (UserKind.ADMIN, UserKind.OWNER, UserKind.MANAGER, UserKind.SUPER_ADMIN)
 
 
 class PaymentBase(serializers.ModelSerializer):
@@ -53,8 +52,8 @@ class PaymentBase(serializers.ModelSerializer):
         """Only an admin or manager may waive money, and they must say why (it is tracked in reports)."""
         if not discount:
             return
-        if request.user.kind not in DISCOUNT_KINDS:
-            raise serializers.ValidationError({"message": "Only an admin or manager can give a discount."})
+        if not may_give_discount(request.user):
+            raise serializers.ValidationError({"message": "You are not allowed to give a discount."})
         if not (note or "").strip():
             raise serializers.ValidationError({"message": "Please write a note explaining the discount."})
 

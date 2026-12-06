@@ -63,6 +63,19 @@ class DiscountTests(Base):
         self.login("01911000011")
         self.assertEqual(self.pay(amount="500", discount="100", note="x").status_code, 201)
 
+    def test_staff_can_give_a_discount_once_the_owner_allows_it(self):
+        staff = self.client.post(
+            f"{API}/users",
+            {"first_name": "S", "phone": "01911000010", "email": "s@example.com", "kind": "STAFF",
+             "password": "Str0ng!Pass-2026", "confirm_password": "Str0ng!Pass-2026"},
+            format="json",
+        ).data
+        res = self.client.patch(f"{API}/users/{staff['uid']}", {"can_give_discount": True}, format="json")
+        self.assertEqual(res.status_code, 200, res.content)
+        self.login("01911000010")
+        self.assertTrue(self.client.get(f"{API}/users/me").data["can_give_discount"])
+        self.assertEqual(self.pay(amount="500", discount="100", note="Regular").status_code, 201)
+
     def test_editing_a_payment_applies_the_same_rules(self):
         payment = Payment.objects.create(
             organization=self.org, customer=self.customer, bill_amount=600, amount=0, paid=False,

@@ -419,6 +419,10 @@ class User(AbstractBaseUser, BaseModelWithUID):
         default=False,
         help_text="May read the activity log.",
     )
+    can_give_discount = models.BooleanField(
+        default=False,
+        help_text="May waive part of a bill when collecting (admins and managers always may).",
+    )
 
     objects = UserManager()
 
