@@ -410,6 +410,15 @@ class User(AbstractBaseUser, BaseModelWithUID):
         choices=UserKind.choices,
         default=UserKind.OTHER,
     )
+    # Extra things the ISP owner may allow one person (admins and owners always have them).
+    can_view_accounts = models.BooleanField(
+        default=False,
+        help_text="May see reports, expenses, total revenue and everyone's collections.",
+    )
+    can_view_audit = models.BooleanField(
+        default=False,
+        help_text="May read the activity log.",
+    )
 
     objects = UserManager()
 

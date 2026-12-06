@@ -16,6 +16,7 @@ from core.permissions import (
     IsAuthenticated,
     IsManager,
     IsStaff,
+    only_own_money,
 )
 from common.choices import Status
 from customer.choices import Months
@@ -98,6 +99,9 @@ class PaymentsList(ListCreateAPIView):
         else:
             queryset = queryset.filter(self._paid_between(params))
         queryset = queryset.order_by("-payment_date", "-id").select_related("customer", "entry_by")
+        if only_own_money(self.request.user):
+            # staff collect from the due list, but the money that came in is not theirs to see
+            queryset = queryset.filter(entry_by=self.request.user)
         if params.get("paid") is not None:
             queryset = queryset.filter(paid=params["paid"].lower() == "true")
         if params.get("search"):
@@ -139,7 +143,9 @@ class PaymentDetail(RetrieveUpdateDestroyAPIView):
             .filter(organization_id=self.request.user.organization_id)
             .select_related("customer", "entry_by")
         )
-
+        if only_own_money(self.request.user):
+            # a bill still owed is theirs to collect; money that came in is only theirs if they took it
+            queryset = queryset.filter(Q(paid=False) | Q(entry_by=self.request.user))
         return queryset
 
 
@@ -190,6 +196,10 @@ class MonthlyCollectionList(APIView):
             payment_date__lt=day_start(end_date + timedelta(days=1)),
             paid=True,
         )
+
+        # Staff only ever see what they took themselves
+        if only_own_money(request.user):
+            user_id = request.user.pk
 
         # Optional user filter
         if user_id:

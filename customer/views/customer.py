@@ -22,9 +22,11 @@ from core.permissions import (
     IsAuthenticated,
     IsManager,
     IsStaff,
+    has_accounts_access,
+    only_own_money,
 )
 from customer.helpers import Mikrotik
-from customer.models import Customer, Package, Payment
+from customer.models import Customer, Deposit, Package, Payment
 from customer.serializers.customer import (
     CustomerDetailSerializer,
     CustomerListSerializer,
@@ -241,22 +243,47 @@ class Dashboard(APIView):
             current_month_collection=Sum("amount", filter=Q(payment_date__gte=first_day)),
         )
         money = lambda v: f"{v or 0:.2f}"  # noqa: E731
-        return Response(
-            {
-                "total_customers": customer_stats["total"],
-                "active_customers": customer_stats["active"],
-                "inactive_customers": customer_stats["total"] - customer_stats["active"],
-                "new_customers_this_month": customer_stats["new_this_month"],
-                "total_packages": Package.objects.filter(organization_id=org_id, status=Status.ACTIVE).count(),
-                "total_payments": stats["total_paid"],
-                "total_revenue": money(stats["total_amount"]),
-                "pending_payments": stats["pending"],
-                "current_month_payments": stats["current_month_count"],
-                "current_month_paid_amount": money(stats["current_month_paid_amount"]),
-                "current_month_pending_amount": money(stats["current_month_pending_amount"]),
-                "current_month_collection": money(stats["current_month_collection"]),
-            }
-        )
+        user = request.user
+        data = {
+            "total_customers": customer_stats["total"],
+            "active_customers": customer_stats["active"],
+            "inactive_customers": customer_stats["total"] - customer_stats["active"],
+            "new_customers_this_month": customer_stats["new_this_month"],
+            "total_packages": Package.objects.filter(organization_id=org_id, status=Status.ACTIVE).count(),
+            "total_payments": stats["total_paid"],
+            "total_revenue": money(stats["total_amount"]),
+            "pending_payments": stats["pending"],
+            "current_month_payments": stats["current_month_count"],
+            "current_month_paid_amount": money(stats["current_month_paid_amount"]),
+            "current_month_pending_amount": money(stats["current_month_pending_amount"]),
+            "current_month_collection": money(stats["current_month_collection"]),
+        }
+
+        if not has_accounts_access(user):
+            # the organisation's lifetime income is the owner's to see
+            data["total_revenue"] = None
+        if only_own_money(user):
+            # staff see their own figures instead of the organisation's money
+            today = timezone.localtime().replace(hour=0, minute=0, second=0, microsecond=0)
+            mine = Payment.objects.filter(organization_id=org_id, entry_by=user, paid=True, amount__gt=0)
+            took_today = mine.filter(payment_date__gte=today).aggregate(v=Sum("amount"))["v"]
+            took_month = mine.filter(payment_date__gte=first_day).aggregate(v=Sum("amount"))["v"]
+            handed = Deposit.objects.filter(
+                organization_id=org_id, collector=user, status=Status.ACTIVE, deposit_date__gte=first_day.date()
+            ).aggregate(v=Sum("amount"))["v"]
+            data.update(
+                current_month_collection=None,
+                current_month_paid_amount=None,
+                current_month_pending_amount=None,
+                total_payments=None,
+                my_today_collection=money(took_today),
+                my_month_collection=money(took_month),
+                my_cash_with_me=money((took_month or 0) - (handed or 0)),
+                due_customers=Payment.objects.filter(
+                    organization_id=org_id, paid=False, customer__status=Status.ACTIVE
+                ).values("customer_id").distinct().count(),
+            )
+        return Response(data)
 
 
 class StatusToggle(APIView):

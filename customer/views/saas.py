@@ -25,10 +25,12 @@ from core.audit import audit
 from core.models import Organization, User
 from core.permissions import (
     AllowAny,
+    CanViewAccounts,
     HasActiveSubscription,
     IsAdminUser,
     IsManager,
     IsStaff,
+    sees_all_collections,
 )
 from customer.choices import ComplaintStatus, OnlinePaymentStatus, PaymentRequestStatus, SMSStatus
 from customer.models import (
@@ -68,7 +70,7 @@ def _org_id(request):
 # ---- expenses ---------------------------------------------------------------
 class ExpenseList(ListCreateAPIView):
     serializer_class = ExpenseSerializer
-    permission_classes = [ADMIN_MANAGER & HasActiveSubscription]
+    permission_classes = [CanViewAccounts & HasActiveSubscription]
 
     def get_queryset(self):
         qs = Expense.objects.filter(organization_id=_org_id(self.request), status=Status.ACTIVE)
@@ -88,7 +90,7 @@ class ExpenseList(ListCreateAPIView):
 
 class ExpenseDetail(RetrieveUpdateDestroyAPIView):
     serializer_class = ExpenseSerializer
-    permission_classes = [ADMIN_MANAGER & HasActiveSubscription]
+    permission_classes = [CanViewAccounts & HasActiveSubscription]
     lookup_field = "uid"
 
     def get_queryset(self):
@@ -145,7 +147,7 @@ class CollectionSummary(APIView):
             ).values("collector_id").annotate(total=Sum("amount"))
         }
         ids = set(collected_by) | set(deposited_by)
-        if not (request.user.kind in ("ADMIN", "MANAGER", "SUPER_ADMIN")):
+        if not sees_all_collections(request.user):
             ids &= {request.user.pk}
         users = {u.pk: u for u in User.objects.filter(pk__in=ids)}
         rows = []
@@ -183,7 +185,7 @@ class DepositList(ListCreateAPIView):
         qs = Deposit.objects.filter(organization_id=user.organization_id, status=Status.ACTIVE).select_related(
             "collector", "received_by"
         )
-        if user.kind not in ("ADMIN", "MANAGER", "SUPER_ADMIN"):
+        if not sees_all_collections(user):
             qs = qs.filter(collector=user)
         p = self.request.query_params
         if p.get("collector_id"):
@@ -384,7 +386,7 @@ def _send_raw(org, customer, message):
 class ReportSummary(APIView):
     """Profit & loss, 12-month revenue trend, area split and top defaulters."""
 
-    permission_classes = [ADMIN_MANAGER]
+    permission_classes = [CanViewAccounts]
 
     def get(self, request):
         org_id = _org_id(request)

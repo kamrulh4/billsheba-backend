@@ -39,6 +39,40 @@ class IsAdminUser(BasePermission):
         return request.user.is_authenticated and request.user.kind in ADMIN_KINDS
 
 
+def has_accounts_access(user) -> bool:
+    """Reports, expenses, total revenue: admins/owners, or anyone the owner allowed."""
+    return bool(user and user.is_authenticated and (user.kind in ADMIN_KINDS or user.can_view_accounts))
+
+
+def has_audit_access(user) -> bool:
+    """The activity log (it carries amounts, so it follows the same rule as the accounts)."""
+    return bool(user and user.is_authenticated and (user.kind in ADMIN_KINDS or user.can_view_audit))
+
+
+def sees_all_collections(user) -> bool:
+    """Whose collections a person may look at: everyone's (managers, admins, allowed people) or only their own."""
+    return bool(
+        user
+        and user.is_authenticated
+        and (user.kind in ADMIN_KINDS or user.kind == UserKind.MANAGER or user.can_view_accounts)
+    )
+
+
+def only_own_money(user) -> bool:
+    """Staff without the accounts permission: just their own collections, no organisation-wide totals."""
+    return bool(user and user.is_authenticated and user.kind == UserKind.STAFF and not user.can_view_accounts)
+
+
+class CanViewAccounts(BasePermission):
+    def has_permission(self, request: Request, view) -> bool:
+        return has_accounts_access(request.user)
+
+
+class CanViewAudit(BasePermission):
+    def has_permission(self, request: Request, view) -> bool:
+        return has_audit_access(request.user)
+
+
 class IsManager(BasePermission):
     def has_permission(self, request: Request, view) -> bool:
         return request.user.is_authenticated and request.user.kind in [

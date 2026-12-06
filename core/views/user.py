@@ -67,10 +67,7 @@ class UserList(ListCreateAPIView):
     def get_queryset(self):
         if self.request.user.is_superuser or self.request.user.kind == UserKind.SUPER_ADMIN:
             return User().get_all_actives()
-        elif (
-            self.request.user.kind == UserKind.ADMIN
-            or self.request.user.kind == UserKind.MANAGER
-        ):
+        elif self.request.user.kind in (UserKind.ADMIN, UserKind.OWNER, UserKind.MANAGER):
             return (
                 User()
                 .get_all_actives()
@@ -93,10 +90,17 @@ class UserDetail(RetrieveUpdateDestroyAPIView):
         audit(self.request, "user.deactivate", f"user:{instance.pk}", instance.phone)
 
     def perform_update(self, serializer):
-        before = serializer.instance.kind
+        before = serializer.instance
+        was = (before.kind, before.can_view_accounts, before.can_view_audit)
         user = serializer.save()
-        detail = f"role {before} -> {user.kind}" if before != user.kind else "profile"
-        audit(self.request, "user.update", f"user:{user.pk}", detail)
+        notes = []
+        if was[0] != user.kind:
+            notes.append(f"role {was[0]} -> {user.kind}")
+        if was[1] != user.can_view_accounts:
+            notes.append(f"accounts access {'on' if user.can_view_accounts else 'off'}")
+        if was[2] != user.can_view_audit:
+            notes.append(f"activity log access {'on' if user.can_view_audit else 'off'}")
+        audit(self.request, "user.update", f"user:{user.pk}", ", ".join(notes) or "profile")
 
     serializer_class = UserDetailSerializer
     queryset = User().get_all_actives()
@@ -105,10 +109,7 @@ class UserDetail(RetrieveUpdateDestroyAPIView):
     def get_queryset(self):
         if self.request.user.is_superuser or self.request.user.kind == UserKind.SUPER_ADMIN:
             return User().get_all_actives()
-        elif (
-            self.request.user.kind == UserKind.ADMIN
-            or self.request.user.kind == UserKind.MANAGER
-        ):
+        elif self.request.user.kind in (UserKind.ADMIN, UserKind.OWNER, UserKind.MANAGER):
             return (
                 User()
                 .get_all_actives()

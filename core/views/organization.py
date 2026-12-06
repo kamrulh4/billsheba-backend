@@ -7,6 +7,7 @@ from rest_framework.views import APIView
 from core.audit import audit
 from core.models import AuditLog, Organization
 from core.permissions import (
+    CanViewAudit,
     HasActiveSubscription,
     IsAdminUser,
     IsAuthenticated,
@@ -248,9 +249,9 @@ class TestBkashCredentials(APIView):
 
 
 class AuditLogList(ListAPIView):
-    """Recent activity for the caller's ISP (admins/managers only)."""
+    """Recent activity for the caller's ISP (admins, and anyone the owner allowed)."""
 
-    permission_classes = [IsAdminUser | IsManager]
+    permission_classes = [CanViewAudit]
     serializer_class = AuditLogSerializer
 
     def get_queryset(self):
