@@ -547,19 +547,8 @@ class PortalInfo(_PortalView):
         )
 
 
-def _mask_name(name):
-    """Keep the first name readable so the customer recognises themselves; hide the rest."""
-    words = (name or "").split()
-    if not words:
-        return ""
-    if len(words) == 1:
-        w = words[0]
-        return w if len(w) <= 3 else w[:3] + "***"
-    return " ".join([words[0]] + [w[:1] + "***" for w in words[1:]])
-
-
 class PortalLookup(_PortalView):
-    """Return only what a customer needs: masked name, status and unpaid bills."""
+    """Return only what a customer needs: name, status and unpaid bills."""
 
     def post(self, request, slug):
         org = self.org(slug)
@@ -568,10 +557,9 @@ class PortalLookup(_PortalView):
         customer = self.customer(org, s.validated_data["phone"])
         unpaid = Payment.objects.filter(customer=customer, paid=False).order_by("billing_year", "id")
         name = customer.name
-        masked = _mask_name(name)
         return Response(
             {
-                "name": masked,
+                "name": name,
                 "is_active": customer.is_active,
                 "package": customer.package.name if customer.package else None,
                 "total_due": sum((p.due_amount for p in unpaid), Decimal("0")),
