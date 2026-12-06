@@ -129,3 +129,34 @@ class RenewalTests(Base):
             self.assertEqual(self.pay(amount).status_code, 400, amount)
         self.assertFalse(Payment.objects.exists())
         self.assertEqual(self.pay("600").status_code, 201)
+
+
+class ExpiryDateTests(Base):
+    def setUp(self):
+        super().setUp()
+        Organization.objects.update(billing_cycle="DAYS_30")
+        self.url = f"{API}/customers/{self.customer.uid}"
+        self.day = str(timezone.localdate() + timedelta(days=12))
+
+    def test_a_manager_can_set_the_expiry_date_and_it_joins_the_renewal_list(self):
+        res = self.client.patch(self.url, {"subscription_end_date": self.day}, format="json")
+        self.assertEqual((res.status_code, res.data["subscription_end_date"]), (200, self.day))
+        self.assertEqual(self.client.get(f"{API}/payments/renewals").data["count"], 0)  # 12 days away
+        self.client.patch(self.url, {"subscription_end_date": str(timezone.localdate())}, format="json")
+        self.assertEqual(self.client.get(f"{API}/payments/renewals").data["count"], 1)
+
+    def test_a_customer_can_be_created_with_an_expiry_date(self):
+        res = self.client.post(
+            f"{API}/customers",
+            {"name": "New", "phone": "01811000002", "username": "newone", "password": "pw123456",
+             "package_id": self.customer.package_id, "subscription_end_date": self.day},
+            format="json",
+        )
+        self.assertEqual((res.status_code, res.data["subscription_end_date"]), (201, self.day))
+
+    def test_staff_can_edit_a_customer_but_not_move_the_expiry_date(self):
+        self.new_user("STAFF", STAFF)
+        self.login(STAFF)
+        self.assertEqual(self.client.patch(self.url, {"subscription_end_date": self.day}, format="json").status_code, 400)
+        # an edit that leaves the date as it is goes through
+        self.assertEqual(self.client.patch(self.url, {"address": "Road 5", "subscription_end_date": None}, format="json").status_code, 200)

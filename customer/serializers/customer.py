@@ -5,6 +5,7 @@ from common.bd import normalize_bd_phone
 from common.choices import Status
 from customer.helpers import Mikrotik
 from customer.models import Customer, Package
+from core.choices import UserKind
 from customer.serializers.package import PackageBase
 from customer.services.router_sync import RouterSyncError, push_customer_changes
 
@@ -41,6 +42,14 @@ class CustomerBase(serializers.ModelSerializer):
                 "Enter a valid Bangladeshi mobile number (01XXXXXXXXX)."
             )
         return phone
+
+    def validate_subscription_end_date(self, value):
+        """The day the connection is paid up to (30-day billing). Staff collect money, they do not hand out time."""
+        user = self.context["request"].user
+        current = self.instance.subscription_end_date if self.instance else None
+        if user.kind == UserKind.STAFF and value != current:
+            raise serializers.ValidationError("Only an admin or manager can set the expiry date.")
+        return value
 
     def _org(self):
         return self.context["request"].user.organization
