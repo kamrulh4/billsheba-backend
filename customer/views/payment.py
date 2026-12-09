@@ -128,9 +128,9 @@ class PaymentDetail(RetrieveUpdateDestroyAPIView):
     lookup_field = "uid"
 
     def get_permissions(self):
-        # Only Admin / Manager can DELETE
+        # Only the owner / admin can DELETE a bill: it removes the money record for good
         if self.request.method == "DELETE":
-            return [((IsAdminUser | IsManager) & HasActiveSubscription)()]
+            return [(IsAdminUser & HasActiveSubscription)()]
         if self.request.method in ("GET", "HEAD", "OPTIONS"):
             return [(IsAdminUser | IsManager | IsStaff)()]
         # Admin, Manager or Staff can update

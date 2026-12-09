@@ -130,3 +130,19 @@ class StaffAndCustomersTests(Base):
         self.assertEqual(self.client.delete(url).status_code, 403)
         self.login(MANAGER)
         self.assertEqual(self.client.delete(url).status_code, 204)
+
+
+class PaymentDeleteTests(Base):
+    def test_only_the_owner_deletes_a_payment(self):
+        self.new_user("STAFF", STAFF)
+        self.new_user("MANAGER", MANAGER)
+        billing.generate_bills(self.org)
+        payment = Payment.objects.filter(organization=self.org).first()
+        url = f"{API}/payments/{payment.uid}"
+        for phone in (STAFF, MANAGER):
+            self.login(phone)
+            self.assertEqual(self.client.delete(url).status_code, 403, phone)
+        self.assertTrue(Payment.objects.filter(uid=payment.uid).exists())
+        self.as_admin()
+        self.assertEqual(self.client.delete(url).status_code, 204)
+        self.assertFalse(Payment.objects.filter(uid=payment.uid).exists())
