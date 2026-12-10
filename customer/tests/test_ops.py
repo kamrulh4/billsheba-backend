@@ -210,6 +210,10 @@ class ManagementTests(Base):
         self.assertEqual(self.client.delete(f"{API}/payments/{uid}").status_code, 204)
         self.assertEqual(Payment.objects.filter(uid=uid).count(), 0)
 
+    def test_payments_of_a_malformed_customer_id_is_not_found(self):
+        self.assertEqual(self.client.get(f"{API}/customers/undefined/payments").status_code, 404)
+        self.assertEqual(self.client.get(f"{API}/payments/undefined/receipt").status_code, 404)
+
     def test_package_lifecycle(self):
         pkg = Package.objects.get()
         self.assertEqual(self.client.get(f"{API}/packages/{pkg.uid}").status_code, 200)
